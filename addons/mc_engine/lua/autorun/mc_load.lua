@@ -96,6 +96,7 @@ local SHARED = {
 	"mc/integration/sh_hand_weapon_bridge.lua",
 }
 local SERVER_FILES = {
+	"mc/sv_jolt_collision.lua",
 	"mc/sv_world.lua",
 	"mc/state/sv_entity_snapshots.lua",
 	"mc/sv_game_mode.lua",

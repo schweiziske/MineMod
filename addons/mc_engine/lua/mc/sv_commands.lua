@@ -354,6 +354,7 @@ local function commitFillChunkPlans( plans, stats, spec, jobId )
 			SV.EnsureChunkEnt( chunk )
 			plan.chunk = chunk
 		else
+			MC.JoltCollision.RemoveChunk( plan.key )
 			MC.World[plan.key] = nil
 			if IsValid( oldEnt ) then oldEnt:Remove() end
 			plan.chunk = nil

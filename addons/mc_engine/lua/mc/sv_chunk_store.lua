@@ -428,7 +428,7 @@ local function stagedChunk( staged, cx, cy, cz )
 end
 
 local function publishStagedChunks( staged )
-	local retiredEntities = {}
+	local retiredEntities, retiredKeys = {}, {}
 	for key, chunk in pairs( staged ) do
 		local existing = MC.GetChunkByKey( key )
 		if existing then
@@ -440,12 +440,13 @@ local function publishStagedChunks( staged )
 		if chunk.count > 0 then
 			MC.World[key] = chunk
 		else
+			retiredKeys[#retiredKeys+1] = key
 			if IsValid( chunk.ent ) then retiredEntities[#retiredEntities + 1] = chunk.ent end
 			chunk.ent = nil
 			MC.World[key] = nil
 		end
 	end
-	return retiredEntities
+	return retiredEntities, retiredKeys
 end
 
 function Store.IsLazyWorld()
@@ -1166,7 +1167,7 @@ function Store.HydrateChunkNow( key, priority, deferWorldEffects )
 		return nil, Store.LastError
 	end
 
-	local retiredEntities = publishStagedChunks( staged )
+	local retiredEntities, retiredKeys = publishStagedChunks( staged )
 	local chunk = MC.GetChunkByKey( key )
 	local hydratedKeys = { [canonical] = true }
 	for touchedKey in pairs( staged ) do hydratedKeys[touchedKey] = true end
@@ -1179,6 +1180,7 @@ function Store.HydrateChunkNow( key, priority, deferWorldEffects )
 	Store.LastError = nil
 	-- Entity removal can invoke callbacks. Run it after publishing every chunk
 	-- and loaded flag, while the old collision owner is still reachable here.
+	for _, retiredKey in ipairs( retiredKeys ) do MC.JoltCollision.RemoveChunk( retiredKey ) end
 	for _, ent in ipairs( retiredEntities ) do
 		if IsValid( ent ) then ent:Remove() end
 	end

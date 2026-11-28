@@ -338,7 +338,7 @@ end
 
 -- greedy-merge solid cells into a minimal set of boxes (local cell coords);
 -- high corner is exclusive. Shared so both realms can build collision.
-local function greedyBoxes( chunk, bounds )
+local function greedyBoxes( chunk, bounds, preferGrid )
 	local CS = MC.CS
 	local CS2 = CS * CS
 	local CH = MC.CH
@@ -513,6 +513,21 @@ local function greedyBoxes( chunk, bounds )
 		end
 	end
 
+	-- Pure full-cell terrain goes straight to the native greedy merger. Mixed
+	-- chunks retain the same stair welding and partial shapes as Source.
+	if preferGrid and not next( shapeGroups ) and #customConvexes == 0 and #stairRampGroupOrder == 0 then
+		if not next( solid ) then return nil, nil, false end
+		local bytes = {}
+		for first = 0, CS2 * CH - 1, 8 do
+			local byte = 0
+			for i = 0, 7 do
+				if solid[first + i] then byte = byte + 2 ^ i end
+			end
+			bytes[#bytes + 1] = string.char( byte )
+		end
+		return nil, nil, table.concat( bytes )
+	end
+
 	local visited = {}
 	local boxes = {}
 
@@ -647,6 +662,8 @@ local function greedyBoxes( chunk, bounds )
 
 	return boxes, customConvexes
 end
+
+if SERVER then MC.BuildChunkCollisionParts = greedyBoxes end
 
 local function collisionSubchunkKey( x, y, z )
 	local sx = math.floor( x / PHYSICS_SUBCHUNK_SIZE )

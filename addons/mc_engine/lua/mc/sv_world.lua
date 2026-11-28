@@ -2,7 +2,7 @@
 	MC : server authority
 
 	* validates and applies all placements/breaks (clients never mutate directly)
-	* owns one mc_chunk entity per non-empty chunk (collision)
+	* owns authoritative region or chunk collision
 	* streams the world to joining players
 	* persists to data/mc/<map>.dat
 ------------------------------------------------------------------------------]]
@@ -254,9 +254,51 @@ local function decodeLocalWithGeometry( li, chunkSize, height )
 end
 
 ------------------------------------------------------------------ chunk entities
-function SV.EnsureChunkEnt( chunk, force )
+local JoltCollision = MC.JoltCollision
+local scannedCollisionWorld
+local function nativeServerCollision()
+	-- Floating-origin adapters own partition membership and the Source entity
+	-- filter for each partition. Only combine chunks in a shared physics frame.
+	local adapter = MC.ActiveWorldAdapter
+	return JoltCollision.Available and ( not adapter or adapter.PlaceJoltCollisionRegion ~= nil )
+end
+
+local function createRegionProxy( region, origin, chunk )
+	local ent = ents.Create( "mc_chunk_phys" )
+	if not IsValid( ent ) then return nil, "region entity allocation failed" end
+	local anchor = MC.ChunkWorldOrigin( chunk.cx, chunk.cy, chunk.cz )
+	local adapter = MC.ActiveWorldAdapter
+	local base
+	if adapter then
+		local pad = MC.API.Coords.BlockSize()
+		local lo = origin - Vector( pad, pad, pad )
+		local hi = origin + Vector( 16*MC.ChunkWorld+pad, 16*MC.ChunkWorld+pad, 8*MC.ChunkWorldH+pad )
+		local reason
+		base, reason = adapter:PlaceJoltCollisionRegion( ent, origin, lo, hi, anchor )
+		if not isvector( base ) then ent:Remove() return nil, reason or "unmapped physics region" end
+	else
+		MC.SetEntityEnginePos( ent, MC.API.Coords.WorldToEngine( anchor, ent ) )
+		base = origin - MC.EntityEnginePos( ent )
+	end
+	ent:Spawn()
+	ent:Activate()
+	ent:SetNoDraw( true )
+	ent:CallOnRemove( "mc_jolt_region", function() scannedCollisionWorld = nil end )
+	return ent, base
+end
+
+local function releaseRegionProxy( region )
+	if IsValid( region.ent ) then
+		region.ent:RemoveCallOnRemove( "mc_jolt_region" )
+		region.ent:SetSolid( SOLID_NONE )
+		region.ent:Remove()
+	end
+end
+
+function SV.EnsureChunkEnt( chunk, force, legacy )
 	if not serverCollisionEnabled() then return nil end
 	if IsValid( chunk.ent ) then return chunk.ent end
+	if not legacy and nativeServerCollision() then return nil end
 	if not force and not SV.IsChunkCollisionActive( chunk.key ) then return nil end
 	local e = ents.Create( "mc_chunk" )
 	if not IsValid( e ) then return nil end
@@ -266,11 +308,13 @@ function SV.EnsureChunkEnt( chunk, force )
 	e:SetPos( MC.ChunkWorldOrigin( chunk.cx, chunk.cy, chunk.cz ) )
 	e:Spawn()
 	e:Activate()
+	e:CallOnRemove( "mc_collision_refresh", function() scannedCollisionWorld = nil end )
 	chunk.ent = e
 	return e
 end
 
 local rebuildPhysKey
+local deferredWorld = setmetatable( {}, { __mode = "k" } )
 
 function SV.MarkPhysDirty( key, priority, bounds )
 	if not key then return end
@@ -309,8 +353,9 @@ end
 
 function rebuildPhysKey( key, bounds )
 	local chunk = MC.GetChunkByKey( key )
-	if chunk and not SV.IsChunkCollisionActive( key ) then
-		if IsValid( chunk.ent ) then
+	if not chunk or not chunk.count or chunk.count <= 0 or not SV.IsChunkCollisionActive( key ) then
+		JoltCollision.RemoveChunk( chunk and chunk.key or MC.CanonicalChunkKey( key ) )
+		if chunk and IsValid( chunk.ent ) then
 			chunk.ent:Remove()
 			chunk.ent = nil
 		end
@@ -319,14 +364,35 @@ function rebuildPhysKey( key, bounds )
 		if SV.PhysDirtyBulk then SV.PhysDirtyBulk[key] = nil end
 		return
 	end
-	if chunk and IsValid( chunk.ent ) then
-		SV.EnsureChunkEnt( chunk )
-		chunk.ent:RebuildPhysics()
-	elseif chunk and chunk.count and chunk.count > 0 then
-		SV.EnsureChunkEnt( chunk )
-		if IsValid( chunk.ent ) then
-			chunk.ent:RebuildPhysics()
+	local installed, reason
+	if nativeServerCollision() then
+		installed, reason = JoltCollision.Build( chunk, nil, createRegionProxy, releaseRegionProxy )
+	end
+	if JoltCollision.Busy( reason ) then
+		local world = MC.World
+		local pending = deferredWorld[world] or {}
+		deferredWorld[world] = pending
+		if not pending[key] then
+			pending[key] = true
+			timer.Simple( 0, function()
+				pending[key] = nil
+				if MC.World == world and SV.PhysDirty[key] then rebuildPhysKey( key ) end
+			end )
 		end
+		return
+	end
+	if installed then
+		chunk.joltCollisionFallback = nil
+		SV.ServerCollisionActiveChunks[chunk.key] = true
+		SV.ServerCollisionSignatures[chunk.key] = "full"
+		if IsValid( chunk.ent ) then chunk.ent:Remove() chunk.ent = nil end
+	else
+		JoltCollision.RemoveChunk( chunk.key )
+		scannedCollisionWorld = nil
+		chunk.joltCollisionFallback = reason
+		local ent = SV.EnsureChunkEnt( chunk, false, true )
+		if IsValid( ent ) then ent:RebuildPhysics() end
+		if reason then MC.Fault( "jolt_chunk_build", "%s: %s", tostring( key ), reason ) end
 	end
 	SV.PhysDirty[key] = nil
 	SV.PhysDirtyPriority[key] = nil
@@ -1316,6 +1382,7 @@ local function normalizeImportPath( path )
 end
 
 local function clearWorldNoNet()
+	JoltCollision.ClearWorld( MC.World )
 	if SV.ClearBlockUpdates then SV.ClearBlockUpdates() end
 	if SV.ChunkStore and SV.ChunkStore.Reset then SV.ChunkStore.Reset() end
 	for _, c in pairs( MC.World ) do
@@ -1406,6 +1473,7 @@ local function selectWorldLoadStage( previous )
 end
 
 local function restoreWorldLoadStage( previous )
+	JoltCollision.ClearWorld( MC.World )
 	for key, chunk in pairs( MC.World ) do
 		if chunk ~= previous.world[key] and IsValid( chunk.ent ) then chunk.ent:Remove() end
 	end
@@ -1413,6 +1481,7 @@ local function restoreWorldLoadStage( previous )
 end
 
 local function commitWorldLoadStage( previous, keepChunkStore )
+	JoltCollision.ClearWorld( previous.world )
 	if SV.ClearBlockUpdates then SV.ClearBlockUpdates() end
 	if not keepChunkStore and SV.ChunkStore and SV.ChunkStore.Reset then SV.ChunkStore.Reset() end
 	for _, chunk in pairs( previous.world or {} ) do
@@ -1643,6 +1712,7 @@ local function importCells( data, appendMode, deferResync )
 					SV.EnsureChunkEnt( c )
 					SV.MarkPhysDirtyBulk( c.key )
 				else
+					JoltCollision.RemoveChunk( c.key )
 					MC.World[key] = nil
 				end
 			end
@@ -1869,6 +1939,7 @@ net.Receive( "mc_http_failed", function( _, ply )
 end )
 
 local function clearServerCollisionChunk( key )
+	JoltCollision.RemoveChunk( MC.CanonicalChunkKey( key ) )
 	local chunk = MC.GetChunkByKey( key )
 	if chunk and IsValid( chunk.ent ) then
 		chunk.ent:Remove()
@@ -1881,6 +1952,7 @@ local function clearServerCollisionChunk( key )
 end
 
 local function clearAllServerCollision()
+	JoltCollision.ClearWorld( MC.World )
 	for key, chunk in pairs( MC.World or {} ) do
 		if IsValid( chunk.ent ) then chunk.ent:Remove() end
 		chunk.ent = nil
@@ -1915,6 +1987,11 @@ local function queueLazyCollisionChunk( key )
 	store.QueueChunkLoad( key, true )
 end
 
+local function needsCollisionBuild( chunk )
+	if JoltCollision.HasChunk( chunk.key ) then return false end
+	return not IsValid( chunk.ent ) or ( nativeServerCollision() and not chunk.joltCollisionFallback )
+end
+
 local function refreshLazyServerCollision()
 	local now = CurTime()
 	local desired = collectServerCollisionInterest()
@@ -1940,7 +2017,7 @@ local function refreshLazyServerCollision()
 		if chunk and chunk.count and chunk.count > 0 then
 			local oldSignature = SV.ServerCollisionSignatures[key]
 			SV.ServerCollisionSignatures[key] = "full"
-			if not IsValid( chunk.ent ) then
+			if needsCollisionBuild( chunk ) then
 				SV.EnsureChunkEnt( chunk )
 				SV.MarkPhysDirty( key, true )
 			elseif oldSignature ~= "full" then
@@ -1969,7 +2046,7 @@ local function refreshFullServerCollision()
 			desired[key] = true
 			local oldSig = SV.ServerCollisionSignatures[key]
 			SV.ServerCollisionSignatures[key] = "full"
-			if not IsValid( c.ent ) then
+			if needsCollisionBuild( c ) then
 				SV.EnsureChunkEnt( c )
 				SV.MarkPhysDirty( key, true )
 			elseif oldSig ~= "full" then
@@ -1986,13 +2063,24 @@ function SV.RefreshServerCollision( force )
 	if not force and SV.ServerCollisionRefreshTick == tick then return end
 	SV.ServerCollisionRefreshTick = tick
 	if not serverCollisionEnabled() then
+		scannedCollisionWorld = nil
 		if not SV.ServerCollisionDisabledClean then clearAllServerCollision() end
 		return
 	end
 	SV.ServerCollisionDisabledClean = false
-	if lazyServerCollisionEnabled() then refreshLazyServerCollision()
-	else refreshFullServerCollision() end
+	if lazyServerCollisionEnabled() then
+		scannedCollisionWorld = nil
+		refreshLazyServerCollision()
+	elseif force or scannedCollisionWorld ~= MC.World or not nativeServerCollision() then
+		scannedCollisionWorld = MC.World
+		refreshFullServerCollision()
+	end
 end
+
+hook.Add( "MCWorldAdapterChanged", "mc_server_collision_frame", function()
+	clearAllServerCollision()
+	SV.RefreshServerCollision( true )
+end )
 
 function SV.RefreshChunkInterest()
 	SV.RefreshServerCollision( true )
@@ -2057,8 +2145,9 @@ end )
 hook.Remove( "SetupMove", "mc_server_collision_interest_move" )
 
 timer.Create( "mc_interest_sync", INTEREST_TIMER_INTERVAL, 0, function()
+	local changed = SV.StreamInterestDirty
 	SV.StreamInterestDirty = false
-	SV.RefreshServerCollision()
+	SV.RefreshServerCollision( changed )
 end )
 
 timer.Create( "mc_bulk_collision_rebuild", 0.05, 0, function()
@@ -2379,6 +2468,7 @@ local function loadSaveChunks( data, cache, deferWorldEffects )
 					SV.MarkPhysDirty( c.key )
 				end
 			else
+				JoltCollision.RemoveChunk( c.key )
 				MC.World[key] = nil
 			end
 		end
@@ -2675,6 +2765,7 @@ concommand.Add( "mc_save_diag", function( ply )
 end )
 
 function SV.ClearWorld()
+	JoltCollision.ClearWorld( MC.World )
 	if SV.ClearBlockUpdates then SV.ClearBlockUpdates() end
 	for _, c in pairs( MC.World ) do
 		if IsValid( c.ent ) then c.ent:Remove() end
@@ -2754,7 +2845,9 @@ concommand.Add( "mc_diag", function( ply )
 				maxBZ = maxBZ and math.max( maxBZ, bz ) or bz
 			end
 			local e = c.ent
-			if not IsValid( e ) then
+			if JoltCollision.HasChunk( key ) then
+				out( key .. "  count=" .. c.count .. "  collision=jolt" )
+			elseif not IsValid( e ) then
 				out( key .. "  count=" .. c.count .. "  bz=" .. tostring( minBZ ) .. ".." .. tostring( maxBZ ) .. "  *** ENT INVALID ***" )
 			else
 				local phys = e:GetPhysicsObject()

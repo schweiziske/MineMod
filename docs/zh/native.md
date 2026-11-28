@@ -6,6 +6,28 @@ Native 模块是可选的 Windows 客户端二进制模块 `minemod_native`，�
 
 本文前半部分面向玩家和服务器管理员，后半部分面向从源码构建模块的开发者。修改 C++ 代码前另须阅读 [native-cpp-standard.md](native-cpp-standard.md)。
 
+## 可选的 Jolt 地形碰撞
+
+服务端安装与 GMod ABI 匹配的 Jolt VPhysics 后端和 `gmsv_joltmap`。MineMod 在服务端探测 `MC.JoltCollision.Available`，缺少模块或批次不受支持时使用已有 Source 碰撞。权威地形碰撞需要开启 `mc_server_collision 1`。
+
+服务端每个区域容纳 16 × 16 × 8 个 MineMod 区块。区域内有碰撞的批次共用一个隐藏的 `mc_chunk_phys` 实体，每批有一个静态物理对象。普通射线和 hull trace 命中该实体，按实体过滤会过滤整个区域。刚体直接与批次碰撞。全图模式建立已加载地形，编辑只替换受影响的区块。流式模式沿用服务端碰撞兴趣范围。客户端沿用原有兴趣区和预测载体，为玩家附近的方块建立碰撞。
+
+### 导入器接入预烘焙碰撞
+
+`MC.JoltCollision.EncodeChunk(chunk, bounds)` 返回一个区块局部坐标下的 VJM1 批次，从小端 32 位 kind 字段开始。空碰撞返回 `false`。几何坐标使用 Source unit。体素批次的 kind 为 `0x80000001`，随后依次为三个 uint32 维度、float32 格边长和占用位图。位图每字节低位优先，X 轴变化最快，其次为 Y、Z。自定义世界也可以提供凸包或索引三角网格批次。MineMod 负责写文件头和批次相对区域的原点。
+
+在服务端注册预烘焙数据提供函数。返回二进制字符串表示命中缓存，返回 `false` 表示已知为空，返回 `nil` 时由方块状态生成碰撞。缓存应匹配当前世界、格边长、碰撞规则和几何版本。挖放方块或相邻形状改变时，在重建前使对应条目失效。服务端以整个区块为单位请求数据。
+
+```lua
+MC.JoltCollision.ProvideChunk = function(chunk)
+    return MyWorld.GetCurrentCollisionPayload(chunk)
+end
+```
+
+独立制作的静态几何可以直接使用 Jolt 扩展的 `jolt.collision.CreateStaticMap(position, assetName)`。两端把同一份 VJM1 文件挂载到 `maps/jolt_collision/<assetName>.dat` 即可，无需 MineMod 方块记录。
+
+能将整个区域固定在同一物理坐标系的服务端世界适配器，可以实现 `adapter:PlaceJoltCollisionRegion(ent, worldOrigin, worldMins, worldMaxs, anchor)`。在 Spawn 之前设置代理的分区、位置和零旋转，返回区域原点在代理局部坐标系中的 Source 向量。区域跨越不兼容分区时返回 `nil, reason`。未实现此接口的适配器沿用原有服务端碰撞。
+
 ## 使用
 
 ### 加速范围

@@ -6,6 +6,28 @@ The optional Windows client module `minemod_native` registers the global Lua tab
 
 The first half of this guide is for players and server administrators; the second half covers source builds. Read [native-cpp-standard.md](native-cpp-standard.md) before editing C++.
 
+## Optional Jolt terrain collision
+
+Install the matching Jolt VPhysics backend and `gmsv_joltmap` on the server. MineMod probes `MC.JoltCollision.Available` on the server. The existing Source collision builder handles a missing module or an unsupported batch. Keep `mc_server_collision 1` for authoritative terrain.
+
+A server region spans 16 × 16 × 8 MineMod chunks. Its nonempty collision batches share one invisible `mc_chunk_phys` entity and each owns a static physics body. Ordinary line and hull traces hit this entity, so an entity filter applies to its whole region. Rigid bodies collide with the batches directly. Full-world mode builds loaded terrain and edits replace individual affected chunks. Streaming mode follows the existing server interest rules. Client prediction uses the existing interest area and its owner-only carriers.
+
+### Prebaked collision for importers
+
+`MC.JoltCollision.EncodeChunk(chunk, bounds)` returns one chunk-local VJM1 batch starting at its little-endian 32-bit kind field, or `false` for empty geometry. Coordinates use Source units. For an occupied voxel batch the kind is `0x80000001`, followed by three uint32 dimensions, float32 cell size and a low-bit-first occupancy bitmap in X, Y, Z iteration order (X fastest). A custom world can also supply a convex or indexed triangle batch. MineMod writes the file header and region-relative origin.
+
+Register the baked-data provider on the server. Return a binary payload for a cache hit, `false` for known empty collision or `nil` to run the block-state builder. Scope the cache to the loaded world, block size, collision rules and geometry revision. Invalidate affected entries for block edits and changes to neighbouring shapes before collision rebuild. The server requests whole chunks.
+
+```lua
+MC.JoltCollision.ProvideChunk = function(chunk)
+    return MyWorld.GetCurrentCollisionPayload(chunk)
+end
+```
+
+For independently authored static geometry with no MineMod block records, use the Jolt addon's `jolt.collision.CreateStaticMap(position, assetName)`. Mount the same VJM1 asset on both realms at `maps/jolt_collision/<assetName>.dat`.
+
+A server world adapter that can keep every body in a region in one fixed physics frame can implement `adapter:PlaceJoltCollisionRegion(ent, worldOrigin, worldMins, worldMaxs, anchor)`. Associate the unspawned proxy with its partition, place it with zero rotation, and return the region origin in proxy-local Source units. Return `nil, reason` if the region crosses incompatible partitions. Adapters without this method use their existing server collision route.
+
 ## Usage
 
 ### Acceleration scope

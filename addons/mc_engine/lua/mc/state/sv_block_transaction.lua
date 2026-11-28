@@ -414,6 +414,7 @@ function SV.ApplyBlockTransaction( cells, options )
 			SV.PhysDirty[key] = nil
 			SV.PhysDirtyPriority[key] = nil
 			if SV.PhysDirtyBulk then SV.PhysDirtyBulk[key] = nil end
+			MC.JoltCollision.RemoveChunk( key )
 			local ent = oldChunk and oldChunk.ent
 			if IsValid( ent ) then ent:Remove() end
 		end
@@ -556,6 +557,7 @@ local function rollbackHydrationWrites( written, plans )
 		if chunk then
 			MC.FinalizeChunkStateStorage( chunk )
 			if ( chunk.count or 0 ) <= 0 then
+				MC.JoltCollision.RemoveChunk( plan.key )
 				MC.World[plan.key] = nil
 				if IsValid( chunk.ent ) then chunk.ent:Remove() end
 			end
@@ -707,6 +709,7 @@ function SV.ApplyBlockHydrationTransaction( cells, options )
 			if chunk.count and chunk.count > 0 then
 				SV.EnsureChunkEnt( chunk )
 			else
+				MC.JoltCollision.RemoveChunk( plan.key )
 				MC.World[plan.key] = nil
 				if IsValid( chunk.ent ) then chunk.ent:Remove() end
 				plan.chunk = nil
