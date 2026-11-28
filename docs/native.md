@@ -297,6 +297,13 @@ All exports are registered in `native/Module/Module.cpp` under global `mcmesh`. 
 | Legacy L1 | `Handshake`, `SetAtlasPageMaterial`, `SetBlockDefs`, `SetLightDefs`, `CreateChunk`, `ApplyChunk`, `SetCellsBatch`, `SetCell`, `Think`, `DrawChunk`, `DrawVisible`, lighting rebuilds, light atlases, compressed-patch decoding, and `Debug*` and others |
 | Removed | `DrawL2MeshPixels`, `DrawL2Relight`, `DrawL2AtlasPixels` retain their names but always return error `l2_pixel_rectangles_removed_restart_with_current_lua` |
 
+`UploadL2PartNative(job, part, firstQuad, material, directionalOrder)` accepts an optional fifth argument.
+The terrain renderer passes `true` for opaque geometry. Full draws and directional draws then share one face-grouped index stream.
+Translucent geometry passes `false` to preserve the original quad order for every draw.
+Cutout geometry and callers that omit the argument or pass `nil` retain both orders.
+The single-stream layouts write 12 bytes of 16-bit indices per quad through the Source MaterialSystem.
+`GetL2Stats().indexUploadBytes` counts cumulative index payload bytes for successful L2 mesh uploads.
+
 `GetL2PixelTextureLimits()` queries the active Source hardware configuration on the Lua/render thread
 and returns `{ maxWidth, maxHeight }` or `nil, error`. Creation uses the same limits.
 Missing hardware configuration, invalid limits, and unsupported dimensions have distinct errors.

@@ -33,6 +33,7 @@ Block behavior, properties, and values follow Minecraft Java Edition. This unoff
 | Project | Location | Use | Upstream license |
 | --- | --- | --- | --- |
 | [Google Filament](https://github.com/google/filament) | PBR BRDF and IBL | GGX, Smith visibility, Fresnel, split-sum IBL, multiscattering compensation, and specular occlusion rewritten in HLSL SM3 | Apache-2.0; `third_party/filament/` |
+| [Sodium](https://github.com/CaffeineMC/sodium/tree/4ee27b1f8a41774c09a07a7d35c4967f43ad60f3) | Native terrain | Reference for batching consecutive visible face groups | PolyForm Shield 1.0.0 |
 | [three.js](https://github.com/mrdoob/three.js) | PBR water | Adapted Water2 Fresnel blending and SSRShader screen-space ray marching | MIT; `third_party/threejs/` |
 | [Complementary Reimagined](https://github.com/ComplementaryDevelopment/ComplementaryReimagined) | PBR material classification | Block classifications, material-response values, and texture-region masks used as references for our own generators and textures; no upstream GLSL or assets included | Complementary License Agreement 1.7; `third_party/complementary/` |
 | [Iris](https://github.com/IrisShaders/Iris) | `addons/mc_engine/lua/mc/render/cl_render_shadow_math.lua`, `cl_render_pbr_shadows.lua` | Reference for world-space grid alignment of shadow frusta | LGPL-3.0 |

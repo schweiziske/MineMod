@@ -14,6 +14,13 @@ struct Part;
 
 namespace mcmesh::source
 {
+enum class EMeshIndexOrder
+{
+	Original,
+	Directional,
+	Both
+};
+
 /// Borrowed draw metadata. Valid while its MeshResource owner exists; mMesh is
 /// cleared by Destroy. A scene must retain the owner's Lua userdata separately.
 struct DrawResource
@@ -34,9 +41,9 @@ public:
 	MeshResource(const MeshResource &) = delete;
 	MeshResource &operator=(const MeshResource &) = delete;
 
-	/// Validates the upload boundary, then writes the original and directional
-	/// index streams. On failure releases any acquired mesh/material and throws.
-	void		  Upload(const l2::Part &inPart, unsigned inFirst, const std::string &inMaterialName);
+	/// Uploads the requested index order(s) and returns the number of 16-bit
+	/// indices written. On failure releases any acquired mesh/material and throws.
+	unsigned	  Upload(const l2::Part &inPart, unsigned inFirst, const std::string &inMaterialName, EMeshIndexOrder inOrder);
 	void		  Destroy();
 	bool		  IsValid() const { return mDraw.mMesh != nullptr; }
 	DrawResource &GetDrawResource() { return mDraw; }

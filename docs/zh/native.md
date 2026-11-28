@@ -302,6 +302,13 @@ Lua 侧的对应文件：
 | 旧 L1 | `Handshake`、`SetAtlasPageMaterial`、`SetBlockDefs`、`SetLightDefs`、`CreateChunk`、`ApplyChunk`、`SetCellsBatch`、`SetCell`、`Think`、`DrawChunk`、`DrawVisible`、光照重建、光照图集、压缩补丁解码及 `Debug*` 等 |
 | 已移除 | `DrawL2MeshPixels`、`DrawL2Relight`、`DrawL2AtlasPixels` 仍保留名称，调用即返回错误 `l2_pixel_rectangles_removed_restart_with_current_lua` |
 
+`UploadL2PartNative(job, part, firstQuad, material, directionalOrder)` 接受可选的第五个参数。
+不透明地形传入 `true`，整网格绘制和按朝向剔除的绘制共用一套按面朝向排列的索引。
+透明地形传入 `false`，每次绘制都保持四边形的原始顺序。
+镂空材质、省略第五个参数或传入 `nil` 的调用方均保留两种顺序。
+单套布局通过 Source MaterialSystem 为每个四边形写入 12 字节的 16 位索引。
+`GetL2Stats().indexUploadBytes` 累计成功上传的 L2 网格索引字节数。
+
 `GetL2PixelTextureLimits()` 在 Lua/渲染线程查询当前 Source 硬件配置，
 返回 `{ maxWidth, maxHeight }` 或 `nil, error`；创建纹理使用相同上限。
 硬件配置接口缺失、上限无效、请求尺寸超限分别报告不同错误。

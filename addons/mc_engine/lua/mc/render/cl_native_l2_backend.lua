@@ -392,7 +392,14 @@ function N.PrepareVoxels( ctx, index, snapshot )
 end
 
 function N.Upload( buffer, firstQuad, material )
-	local result, err = N.module.UploadL2PartNative( buffer.nativeJob, buffer.nativePart, firstQuad, "!" .. material:GetName() )
+	local directionalOrder
+	if buffer.translucent or buffer.stage == "world_translucent" then
+		directionalOrder = false
+	elseif buffer.stage == "world_opaque" then
+		directionalOrder = true
+	end
+	local result, err = N.module.UploadL2PartNative( buffer.nativeJob, buffer.nativePart, firstQuad,
+		"!" .. material:GetName(), directionalOrder )
 	MC.RenderL2Resources.Require( result ~= nil, "native_l2_build", "Native L2 batch failed: " .. tostring( err ) )
 	return result
 end

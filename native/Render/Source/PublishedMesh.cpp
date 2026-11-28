@@ -25,8 +25,8 @@ PublishedMesh::~PublishedMesh()
 	Destroy();
 }
 
-void PublishedMesh::Upload(const l2::Part &inPart, unsigned inFirst, const std::string &inMaterialName,
-						   const world::MeshSnapshot *inSource, bool inNativePixels)
+unsigned PublishedMesh::Upload(const l2::Part &inPart, unsigned inFirst, const std::string &inMaterialName,
+							   const world::MeshSnapshot *inSource, bool inNativePixels, EMeshIndexOrder inOrder)
 {
 	l2::require(!IsValid(), "Native L2 mesh already uploaded");
 	// Allocate all retained state before touching the engine or registry.
@@ -39,10 +39,11 @@ void PublishedMesh::Upload(const l2::Part &inPart, unsigned inFirst, const std::
 		pixels = std::make_shared<l2::PixelSlot>();
 		pixels->pixels = inPart.pixels;
 	}
-	mResource.Upload(inPart, inFirst, inMaterialName);
+	const unsigned uploaded_indices = mResource.Upload(inPart, inFirst, inMaterialName, inOrder);
 	mLighting = std::move(lighting);
 	mPixels = std::move(pixels);
 	mOwner.Attach(*this);
+	return uploaded_indices;
 }
 
 void PublishedMesh::Destroy()

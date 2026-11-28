@@ -13,6 +13,7 @@ struct MeshBindingState
 	int		 mTemplateType = -1, mMeshType = -1, mCubeType = -1, mModelType = -1, mFluidType = -1, mPixelTransactionType = -1;
 	uint64_t mTemplates = 0, mLiveTemplates = 0, mBatches = 0;
 	uint64_t mVertices = 0, mIndices = 0, mReads = 0, mHits = 0, mFailures = 0;
+	uint64_t mIndexUploadBytes = 0;
 	double	 mSnapshotMS = 0, mCommandMS = 0, mUploadMS = 0;
 	uint64_t mNativePixelTexels = 0, mLuaPixelValues = 0, mRelightBatches = 0;
 	bool	 mBuilding = false;

@@ -159,7 +159,8 @@ int LightingVersion(ILuaBase *inLua)
 	return 1;
 }
 static int UploadPartToLua(ILuaBase *inLua, const l2::Part &inPart, unsigned inFirst, const std::string &inMaterialName,
-						   const world::MeshSnapshot *inSource = nullptr, bool inNativePixels = false)
+						   const world::MeshSnapshot *inSource = nullptr, bool inNativePixels = false,
+						   source::EMeshIndexOrder inOrder = source::EMeshIndexOrder::Both)
 {
 	const int	top = inLua->Top();
 	MeshHandle *handle = nullptr;
@@ -170,7 +171,7 @@ static int UploadPartToLua(ILuaBase *inLua, const l2::Part &inPart, unsigned inF
 		auto		   owned = std::make_unique<MeshHandle>(source::GetMeshPublication());
 		inLua->PushUserType(owned.get(), GetBindingState().mMeshType);
 		handle = owned.release();
-		handle->Upload(inPart, inFirst, inMaterialName, inSource, inNativePixels);
+		const unsigned uploaded_indices = handle->Upload(inPart, inFirst, inMaterialName, inSource, inNativePixels, inOrder);
 		const int mesh_index = inLua->Top();
 		inLua->CreateTable();
 		inLua->Push(mesh_index);
@@ -198,6 +199,7 @@ static int UploadPartToLua(ILuaBase *inLua, const l2::Part &inPart, unsigned inF
 		++GetBindingState().mBatches;
 		GetBindingState().mVertices += count * 4;
 		GetBindingState().mIndices += count * 6;
+		GetBindingState().mIndexUploadBytes += uploaded_indices * sizeof(uint16_t);
 		GetBindingState().mUploadMS += ClockMS() - started;
 		return 1;
 	}
@@ -658,9 +660,15 @@ static int UploadJobPart(ILuaBase *inLua, bool inNativePixels)
 		const unsigned first = l2::integer(ReadNumber(inLua, 3), 0, l2::AtlasQuads - static_cast<int>(part.quads.size()),
 										   "L2 batch exceeds corner atlas");
 		l2::require(inLua->IsType(4, Type::String), "invalid L2 material");
+		auto order = source::EMeshIndexOrder::Both;
+		if (inNativePixels && top >= 5 && !inLua->IsType(5, Type::Nil))
+		{
+			l2::require(inLua->IsType(5, Type::Bool), "L2 directional index order must be a boolean");
+			order = inLua->GetBool(5) ? source::EMeshIndexOrder::Directional : source::EMeshIndexOrder::Original;
+		}
 		const auto source = l2::GetSectionTasks().GetSource(id);
 		return UploadPartToLua(inLua, part, first, inLua->GetString(4),
-							   source.get(), inNativePixels);
+							   source.get(), inNativePixels, order);
 	}
 	catch (const std::exception &e)
 	{
@@ -888,6 +896,7 @@ int Statistics(ILuaBase *inLua)
 	SetNumber(inLua, "liveMeshes", static_cast<double>(publication.mLiveMeshes));
 	SetNumber(inLua, "vertices", static_cast<double>(GetBindingState().mVertices));
 	SetNumber(inLua, "indices", static_cast<double>(GetBindingState().mIndices));
+	SetNumber(inLua, "indexUploadBytes", static_cast<double>(GetBindingState().mIndexUploadBytes));
 	SetNumber(inLua, "sampleReads", static_cast<double>(GetBindingState().mReads));
 	SetNumber(inLua, "sampleCacheHits", static_cast<double>(GetBindingState().mHits));
 	SetNumber(inLua, "failures", static_cast<double>(GetBindingState().mFailures));

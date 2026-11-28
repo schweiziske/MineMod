@@ -33,6 +33,7 @@ MineMod 自身的代码以 [MIT](../../LICENSE) 发布。下列内容不属于�
 | 项目 | 位置 | 使用方式 | 上游许可 |
 | --- | --- | --- | --- |
 | [Google Filament](https://github.com/google/filament) | PBR 光影包 BRDF 与 IBL | 将 GGX、Smith 可见性、Fresnel、split-sum IBL、多次散射补偿、高光遮蔽改写为 HLSL SM3 | Apache-2.0，见 `third_party/filament/` |
+| [Sodium](https://github.com/CaffeineMC/sodium/tree/4ee27b1f8a41774c09a07a7d35c4967f43ad60f3) | Native 地形 | 参考连续可见面组的批量提交思路 | PolyForm Shield 1.0.0 |
 | [three.js](https://github.com/mrdoob/three.js) | PBR 光影包水面 | 改写 Water2 的 Fresnel 混合和 SSRShader 的屏幕空间光线步进 | MIT，见 `third_party/threejs/` |
 | [Complementary Reimagined](https://github.com/ComplementaryDevelopment/ComplementaryReimagined) | PBR 材质分类 | 参考其方块分类、材质响应数值和贴图区域遮罩，用自有生成器和贴图实现；未包含上游 GLSL 或资源 | Complementary License Agreement 1.7，见 `third_party/complementary/` |
 | [Iris](https://github.com/IrisShaders/Iris) | `addons/mc_engine/lua/mc/render/cl_render_shadow_math.lua`、`cl_render_pbr_shadows.lua` | 参照其阴影视锥的世界空间网格对齐方式 | LGPL-3.0 |

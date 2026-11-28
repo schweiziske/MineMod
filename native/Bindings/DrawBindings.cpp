@@ -729,7 +729,9 @@ static int DrawScene(ILuaBase *lua, bool inBatched)
 					auto drawMesh = [&]
 					{
 						const auto draw_started = profile.Start();
-						if (useRanges)
+						if (rangeCount == 1)
+							resource.mMesh->Draw(ranges[0].m_FirstIndex, ranges[0].m_NumIndices);
+						else if (rangeCount > 1)
 							resource.mMesh->Draw(ranges, rangeCount);
 						else
 							resource.mMesh->Draw(0, resource.mIndices);

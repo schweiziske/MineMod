@@ -6,7 +6,8 @@ param(
     [ValidateSet("x64", "x86")]
     [string]$Architecture = "x64",
     [string]$OutputDirectory,
-    [switch]$Tests
+    [switch]$Tests,
+    [switch]$Clean
 )
 $ErrorActionPreference = "Stop"
 if ($Branch -ne "public" -and $Architecture -ne "x64") {
@@ -45,7 +46,9 @@ Push-Location $PSScriptRoot
 try {
     & $cmake @configureArguments
     if ($LASTEXITCODE -ne 0) { throw "Native CMake configuration failed ($LASTEXITCODE)." }
-    & $cmake --build --preset $preset --parallel
+    $buildArguments = @("--build", "--preset", $preset, "--parallel")
+    if ($Clean) { $buildArguments += "--clean-first" }
+    & $cmake @buildArguments
     if ($LASTEXITCODE -ne 0) { throw "Native module build failed ($LASTEXITCODE)." }
     if ($Tests) {
         $ctest = Join-Path (Split-Path $cmake) "ctest.exe"

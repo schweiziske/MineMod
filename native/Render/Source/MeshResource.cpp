@@ -7,7 +7,7 @@
 
 namespace mcmesh::source
 {
-void MeshResource::Upload(const l2::Part &inPart, unsigned inFirst, const std::string &inMaterialName)
+unsigned MeshResource::Upload(const l2::Part &inPart, unsigned inFirst, const std::string &inMaterialName, EMeshIndexOrder inOrder)
 {
 	l2::require(!IsValid(), "L2 resource is already uploaded");
 	try
@@ -44,15 +44,26 @@ void MeshResource::Upload(const l2::Part &inPart, unsigned inFirst, const std::s
 		material->IncrementReferenceCount();
 		mDraw.mIndices = count * 6;
 		std::copy(inPart.bounds, inPart.bounds + 6, mDraw.mBounds);
-		// Keep the original stream for water/translucency and append a second
-		// index order for directional draws. Vertex/atlas/relight order is fixed.
-		const auto	computed = inPart.directions.quads.empty() ? l2::directionOrder(inPart.quads) : l2::DirectionOrder{};
+		const bool original = inOrder != EMeshIndexOrder::Directional;
+		const bool directional = inOrder != EMeshIndexOrder::Original;
+		const auto computed = directional && inPart.directions.quads.empty() ? l2::directionOrder(inPart.quads) : l2::DirectionOrder{};
 		const auto &ordered = inPart.directions.quads.empty() ? computed : inPart.directions;
-		mDraw.mDirections = ordered.ranges;
-		for (auto &range : mDraw.mDirections)
-			range.first += count * 6;
+		if (directional)
+		{
+			mDraw.mDirections = ordered.ranges;
+			if (original)
+				for (auto &range : mDraw.mDirections)
+					range.first += mDraw.mIndices;
+		}
+		else
+		{
+			// An ordered pass must also draw the whole mesh if a caller requests face culling.
+			mDraw.mDirections = {};
+			mDraw.mDirections.back() = {0, mDraw.mIndices};
+		}
+		const unsigned uploaded_indices = inOrder == EMeshIndexOrder::Both ? mDraw.mIndices * 2 : mDraw.mIndices;
 		CMeshBuilder builder;
-		builder.Begin(mDraw.mMesh, MATERIAL_TRIANGLES, count * 4, count * 12);
+		builder.Begin(mDraw.mMesh, MATERIAL_TRIANGLES, count * 4, uploaded_indices);
 		unsigned address = inFirst * 4;
 		for (const auto &quad : inPart.quads)
 			for (const auto &v : quad.vertices)
@@ -68,19 +79,22 @@ void MeshResource::Upload(const l2::Part &inPart, unsigned inFirst, const std::s
 				++address;
 				builder.AdvanceVertex();
 			}
-		for (unsigned i = 0; i < count; ++i)
+		auto write_quad = [&](unsigned quad_index)
+		{
 			for (unsigned corner : l2::Triangle)
 			{
-				builder.Index(static_cast<unsigned short>(i * 4 + corner));
+				builder.Index(static_cast<unsigned short>(quad_index * 4 + corner));
 				builder.AdvanceIndex();
 			}
-		for (unsigned i : ordered.quads)
-			for (unsigned corner : l2::Triangle)
-			{
-				builder.Index(static_cast<unsigned short>(i * 4 + corner));
-				builder.AdvanceIndex();
-			}
+		};
+		if (original)
+			for (unsigned i = 0; i < count; ++i)
+				write_quad(i);
+		if (directional)
+			for (unsigned i : ordered.quads)
+				write_quad(i);
 		builder.End();
+		return uploaded_indices;
 	}
 	catch (...)
 	{

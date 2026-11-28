@@ -29,8 +29,8 @@ public:
 	~PublishedMesh();
 	PublishedMesh(const PublishedMesh &) = delete;
 	PublishedMesh						 &operator=(const PublishedMesh &) = delete;
-	void								  Upload(const l2::Part &inPart, unsigned inFirst, const std::string &inMaterialName,
-												 const world::MeshSnapshot *inSource, bool inNativePixels);
+	unsigned							  Upload(const l2::Part &inPart, unsigned inFirst, const std::string &inMaterialName,
+												 const world::MeshSnapshot *inSource, bool inNativePixels, EMeshIndexOrder inOrder);
 	void								  Destroy();
 	bool								  IsValid() const { return mResource.IsValid(); }
 	DrawResource						 &GetDrawResource() { return mResource.GetDrawResource(); }
