@@ -74,6 +74,7 @@ function P.Register( definition, blockSize, instance )
 end
 
 function P.Active()
+    if next( MC.World ) == nil then return nil end
     local active = MC.RenderPackRuntime.active
     if not active or not active.postProcess then return nil end
     if active.blockSize ~= MC.API.Coords.BlockSize() or active.worldGeneration ~= MC.StateWorldGeneration then return nil end

@@ -648,12 +648,20 @@ local function clientPhysAlreadyBuilt( key, chunk, bounds )
 end
 
 function MC.RefreshClientCollisionInterest( force )
-
+	-- Do not build interest tables or walk an aim ray when there is no terrain.
+	-- Retire the previous bubble once; the first loaded chunk wakes this path.
+	local enabled = clientCollisionEnabled()
+	local radius = clientCollisionRadius()
+	if not enabled or radius <= 0 or next( MC.World ) == nil then
+		if LastClientCollisionEnabled ~= false then
+			MC.ResetClientCollisionState()
+			LastClientCollisionEnabled = false
+		end
+		return
+	end
 	local frame = FrameNumber and FrameNumber() or RealTime()
 	if not force and LastClientCollisionRefreshFrame == frame then return end
 	LastClientCollisionRefreshFrame = frame
-	local enabled = clientCollisionEnabled()
-	local radius = clientCollisionRadius()
 	local crossChunk = clientCollisionCrossChunkEnabled()
 	local lp = LocalPlayer()
 	local centerKey
@@ -663,7 +671,7 @@ function MC.RefreshClientCollisionInterest( force )
 	local aimDesired = {}
 	local desired = {}
 
-	if enabled and radius > 0 and IsValid( lp ) then
+	if IsValid( lp ) then
 		local pos = lp:GetPos()
 		if MC.EntityWorldPos then pos = MC.EntityWorldPos( lp ) end
 		local bx, by, bz = MC.WorldToCell( pos )
@@ -692,21 +700,6 @@ function MC.RefreshClientCollisionInterest( force )
 	LastClientCollisionCrossChunk = crossChunk
 	LastClientCollisionAimKey = aimKey
 	LastClientCollisionAABBKey = aabbKey
-
-	if not enabled then
-		for key in pairs( old ) do
-			releaseCarrierCollisionForChunk( key )
-			MC.PhysDirty[key] = nil
-			MC.PhysDirtyPriority[key] = nil
-			if MC.PhysDirtyBulk then MC.PhysDirtyBulk[key] = nil end
-			MC.ClientCollisionSignatures[key] = nil
-			clearClientPhysBuildState( key )
-		end
-		MC.PhysDirtyBulkOrder = {}
-		MC.PhysDirtyBulkOrderHead = 1
-		MC.ClientCollisionAABBDebugBoxes = {}
-		return
-	end
 
 	for key in pairs( old ) do
 		if not desired[key] then

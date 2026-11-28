@@ -523,8 +523,12 @@ local function updateCandidate( c )
 	if MC.GlobalLightmapRevision == 0 then
 		requireValue( type( MC.SampleGlobalLightmapRGB ) == "function",
 			"l2_visual_lightmap_unready", "global lightmap sampler is unavailable" )
-		c.phase = "waiting_lightmap"
-		return
+		-- Explicit pack/atlas transitions must finish even in an empty world,
+		-- where the automatic lightmap hook remains idle.
+		if not MC.RefreshGlobalLightmap( true ) then
+			c.phase = "waiting_lightmap"
+			return
+		end
 	end
 	if c.phase == "waiting_lightmap" then c.phase = "binding" end
 	P.RefreshLightmap()
@@ -559,7 +563,7 @@ local function fail( c, err )
 end
 
 local function updateActive( c )
-	P.RefreshLightmap()
+	if next( MC.World ) ~= nil then P.RefreshLightmap() end
 	if not L.pending and c.bindingsGeneration ~= Bindings.generation then
 		local selected, selectionError = L.Select( c.pack )
 		requireValue( selected, "render_pack_reparse", tostring( selectionError ) )
@@ -575,6 +579,16 @@ end
 
 function L.Step()
 	if MC.TexturePackPending then return end
+	if next( MC.World ) == nil and not L.pending then
+		local c = L.active
+		-- Allow one final sync to release removed sections, then stop polling
+		-- material sources, lightmap revisions and the native upload queue.
+		if not c or c.sectionCount == 0 and sameWorld( c )
+			and c.drawGeneration == MC.ChunkDrawListVersion() then
+			L.ReportFaults()
+			return false
+		end
+	end
 	local frame = FrameNumber()
 	if L.lastFrame == frame then return end
 	L.lastFrame = frame
@@ -759,7 +773,9 @@ end
 
 function L.Status()
 	local c, active = L.pending, L.active
-	return { phase = c and c.phase or active and "active" or L.lastError and "failed" or "initializing",
+	local phase = c and c.phase or active and "active" or L.lastError and "failed" or "initializing"
+	if not c and next( MC.World ) == nil and ( active or not L.lastError ) then phase = "idle" end
+	return { phase = phase,
 		selected = L.selected or DEFAULT_PACK, active = active and active.pack, version = L.version,
 		build = active and active.plan.owners["pack/" .. active.pack].definition.build,
 		layout = "mc:quad_corners_v1", geometry = "native_l2",
@@ -826,7 +842,7 @@ concommand.Add( "mc_render_pack", function( _, _, args )
 end )
 
 hook.Add( "PreRender", "mc_render_pack_runtime", function()
-	L.Step()
+	if L.Step() == false then return end
 	-- Publish staged terrain/lightmap bytes before Source queues this view's
 	-- opaque draws. First-use guards still cover later edits and secondary views.
 	R.FlushUploads()

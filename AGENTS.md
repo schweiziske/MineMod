@@ -82,6 +82,9 @@ return two or more values.
 
 ## Performance work
 
+- Treat an empty voxel world as an idle workload. Gate collision, lighting,
+  rendering, and uploads before traversal or allocation when they have no
+  consumers; preserve first-use activation and one-time cleanup after removal.
 - Spreading work across frames is not an optimization. Do not resolve a hitch
   or slow path by adding or tightening per-frame budgets, time slicing,
   deferral queues, or staggering. A performance change must reduce the total

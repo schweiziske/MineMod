@@ -495,6 +495,9 @@ MC.ClipFluidNone = { skipFluid = true }
 -- the first cell whose shape the ray enters holds the nearest hit and no
 -- neighbour cells need inspecting. The loop allocates nothing until a hit.
 function MC.TraceBlockRay( startPos, dir, maxDist, options )
+	-- Both Lua and native queries use the terrain headers in MC.World.
+	-- Loaded air-only chunks live in LoadedChunkKeys and cannot yield a hit.
+	if next( MC.World ) == nil then return nil end
 	if not startPos or not dir then return nil end
 	local ox, oy, oz = startPos.x, startPos.y, startPos.z
 	local dx, dy, dz = dir.x, dir.y, dir.z
@@ -603,6 +606,7 @@ function MC.TraceBlockRay( startPos, dir, maxDist, options )
 end
 
 function MC.PlayerBlockAim( ply, reach )
+	if next( MC.World ) == nil then return nil end
 	if not IsValid( ply ) then return nil end
 	local eye = MC.EntityEyeWorldPos and MC.EntityEyeWorldPos( ply ) or ply:EyePos()
 	local maxDist = tonumber( reach )

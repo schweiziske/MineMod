@@ -405,20 +405,37 @@ local function generateGlobalLightmap()
 	return true
 end
 
-function MC.RefreshGlobalLightmap()
-	nightVision = math.Clamp( tonumber( hook.Run( "MC.NightVisionFactor" ) ) or 0, 0, 1 )
-	-- L2 owns its lightmap texture and consumes the published CPU samples.
-	return generateGlobalLightmap()
-end
-
--- Initial generation is deferred to the first Think: the render context is
--- not reliable at include time. Afterwards regenerate while the day cycle
--- runs or while the camera eye factor is converging (256 texels, effectively
--- free), so both transitions stay smooth.
 local needsInitialRefresh = true
 local nextTimedRefresh = 0
+
+function MC.RefreshGlobalLightmap( force )
+	-- ConVar changes while idle are consumed on the next activation. A render
+	-- pack being explicitly prepared may still request its initial samples.
+	if not force and next( MC.World ) == nil then
+		needsInitialRefresh = true
+		return false
+	end
+	nightVision = math.Clamp( tonumber( hook.Run( "MC.NightVisionFactor" ) ) or 0, 0, 1 )
+	-- L2 owns its lightmap texture and consumes the published CPU samples.
+	local refreshed = generateGlobalLightmap()
+	if refreshed then needsInitialRefresh = false end
+	return refreshed
+end
+
+-- Generate only while terrain can consume the result. On activation refresh
+-- from the current clock/settings, even if the previous world left a valid RT.
 hook.Remove( "Think", "mc_global_lightmap_refresh" )
 hook.Add( "Think", "mc_global_lightmap_refresh", function()
+	if next( MC.World ) == nil then
+		needsInitialRefresh = true
+		return
+	end
+	if needsInitialRefresh then
+		vanillaFlickerLast = RealTime and RealTime() or 0
+		nextTimedRefresh = 0
+		MC.RefreshGlobalLightmap()
+		return
+	end
 	local nextVision = math.Clamp( tonumber( hook.Run( "MC.NightVisionFactor" ) ) or 0, 0, 1 )
 	if math.abs( nextVision - nightVision ) > 0.005 then
 		nightVision = nextVision
@@ -427,11 +444,6 @@ hook.Add( "Think", "mc_global_lightmap_refresh", function()
 	local vanilla = vanillaLightmapActive()
 	-- Camera grading is not an input to the vanilla lightmap.
 	if not vanilla then updateEyeFactor() end
-	if needsInitialRefresh then
-		vanillaFlickerLast = RealTime and RealTime() or 0
-		needsInitialRefresh = not MC.RefreshGlobalLightmap()
-		return
-	end
 	if vanilla then
 		-- Vanilla redraws every Minecraft tick, exactly like the game: the
 		-- torch flicker walks each tick and the timeline moves with the clock.

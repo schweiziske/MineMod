@@ -108,7 +108,9 @@ local vehicleLightingEnabled = MC.EntityLightingVehicles and MC.EntityLightingVe
 local npcLightingEnabled = MC.EntityLightingNPCs:GetBool()
 
 local function enabled()
-	return masterEnabled
+	-- With no terrain, retain Source lighting instead of sampling a dormant
+	-- MC lightmap or wrapping ordinary entity draws.
+	return masterEnabled and next( MC.World ) ~= nil
 end
 
 local function playersEnabled()
