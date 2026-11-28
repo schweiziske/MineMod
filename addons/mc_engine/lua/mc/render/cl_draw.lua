@@ -552,7 +552,19 @@ end
 -- These are transient draw flags, not another copy of world/block state.
 local nativeStatusBytes = { [0] = string.char( 0 ), string.char( 1 ), string.char( 2 ), string.char( 3 ) }
 local nativeDynamicByte = string.char( 7 )
-local function prepareNativeBatch( cached, view )
+-- An idle pass may outlive a world reset. Identity checks must not retain either object.
+local nativeStateWorlds = setmetatable( {}, { __mode = "kv" } )
+local function nativeChunkStates( cached, view )
+	local lights = MC.RenderDynamicLights
+	-- With no per-view flags the same byte string applies across frames,
+	-- until chunk membership, stream visibility or the native scene changes.
+	local fixed = not ( lights.ready and lights.count > 0 )
+		and not ( nativeContext.customDistance and cullDistance > 0 )
+	if fixed and cached.staticStates and nativeStateWorlds[cached] == MC.World
+		and cached.chunkRevision == MC.WorldChunkRevision
+		and cached.visibilityVersion == MC.StreamVisibilityVersion then
+		return cached.staticStates
+	end
 	local states, entries = cached.nativeStates, cached.entries
 	for i = 1, cached.count do
 		local entry = entries[i]
@@ -561,10 +573,19 @@ local function prepareNativeBatch( cached, view )
 			frame.originX - view.eyeX, frame.originY - view.eyeY, frame.originZ - view.eyeZ )
 		states[i] = dynamic and nativeDynamicByte or nativeStatusBytes[status]
 	end
-	for i = #states, cached.count + 1, -1 do states[i] = nil end
+	local packed = table.concat( states, "", 1, cached.count )
+	if fixed then
+		cached.staticStates, nativeStateWorlds[cached] = packed, MC.World
+		cached.chunkRevision, cached.visibilityVersion = MC.WorldChunkRevision, MC.StreamVisibilityVersion
+	end
+	return packed
+end
+
+local function prepareNativeBatch( cached, view )
+	local states = nativeChunkStates( cached, view )
 	local materials = cached.nativeMaterials
 	for source in pairs( materials ) do materials[source] = nativeMaterial( source ) end
-	return table.concat( states ), materials
+	return states, materials
 end
 
 local function drawNativeChunks( cached, store, chunks, stats, depthStage, translucent )
@@ -576,6 +597,7 @@ local function drawNativeChunks( cached, store, chunks, stats, depthStage, trans
 		cached.nativeStates = {}
 	end
 	if cached.nativeReset or cached.nativeDirty then
+		cached.staticStates = nil
 		local updates = cached.nativeReset and cached.entries or cached.nativeDirty
 		for index in pairs( updates ) do if index > cached.count then updates[index] = nil end end
 		local ok, err = module.PatchL2DrawScene( cached.nativeScene, updates, cached.count )
@@ -959,6 +981,7 @@ concommand.Add( "mc_mesh_cull_stats", function()
 end )
 
 local function drawAllChunks( translucent, depthOnly )
+	if next( MC.World ) == nil then return end
 	if MC.WorldFrameSettled and not MC.WorldFrameSettled() then return end
 	local runtime = MC.Need( MC.RenderPackRuntime, "render_l2_runtime_missing", "L2 runtime did not load" )
 	if runtime then drawPackStages( translucent, depthOnly ) end

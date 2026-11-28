@@ -19,6 +19,14 @@ local PLACE_REJECT_PLAYER_PADDING = math.max( 2, BS * 0.08 )
 -- chunkKey -> chunk = { cx, cy, cz, key, blocks = { [li]=id }, orients = { [li]=orient }, count, ent (sv) }
 MC.World = MC.World or {}
 
+-- Draw batches reference chunk objects. Cell edits keep those references valid.
+function MC.SetWorldChunk( key, chunk )
+	if CLIENT and MC.World[key] ~= chunk then
+		MC.WorldChunkRevision = ( MC.WorldChunkRevision or 0 ) + 1
+	end
+	MC.World[key] = chunk
+end
+
 local floor = math.floor
 local bit_bor, bit_band = bit.bor, bit.band
 local bit_lshift, bit_rshift = bit.lshift, bit.rshift
@@ -695,7 +703,7 @@ function MC.EnsureChunk( cx, cy, cz )
 	local c = MC.GetChunkByKey( key )
 	if not c then
 		c = { cx = cx, cy = cy, cz = cz, key = key, blocks = {}, orients = {}, count = 0 }
-		MC.World[key] = c
+		MC.SetWorldChunk( key, c )
 		local backend = MC.GetChunkBackend and MC.GetChunkBackend() or nil
 		if backend and backend.CreateChunk then
 			local ok = backend.CreateChunk( c )
@@ -704,9 +712,9 @@ function MC.EnsureChunk( cx, cy, cz )
 			c.chunkBackend = "lua"
 		end
 	elseif c.key ~= key then
-		if c.key ~= nil then MC.World[c.key] = nil end
+		if c.key ~= nil then MC.SetWorldChunk( c.key, nil ) end
 		c.key = key
-		MC.World[key] = c
+		MC.SetWorldChunk( key, c )
 	end
 	c.cz = c.cz or cz
 	if not c.nativeStateStorage then c.orients = c.orients or {} end
@@ -1048,14 +1056,14 @@ function MC._SetBlockStateStorageRaw( bx, by, bz, stateId, knownOldStateId )
 	if not c.nativeStateStorage then
 		local migrated, migrationError = MC.MigrateChunkStateStorage( c )
 		if not migrated then
-			if created then MC.World[key] = nil end
+			if created then MC.SetWorldChunk( key, nil ) end
 			return nil, false, false, false, migrationError
 		end
 	end
 
 	local changed, oldOrError, id, orient = MC.SetChunkLocalStateRaw( c, li, stateId, knownOldStateId )
 	if changed == nil then
-		if created then MC.World[key] = nil end
+		if created then MC.SetWorldChunk( key, nil ) end
 		return nil, false, false, false, oldOrError
 	end
 	if not changed then return c, false, false, false end
@@ -1068,7 +1076,7 @@ function MC._SetBlockStateStorageRaw( bx, by, bz, stateId, knownOldStateId )
 		MC.TouchChunkCollisionVersion( c )
 		updateCachedRenderSectionCell( c, li, stateId, previousVersion )
 	end
-	if emptied then MC.World[key] = nil end
+	if emptied then MC.SetWorldChunk( key, nil ) end
 	if CLIENT and MC.RunEvent then
 		MC.RunEvent( "MC.ClientBlockStateChanged", bx, by, bz, oldOrError or 0, stateId, "storage_write" )
 	end

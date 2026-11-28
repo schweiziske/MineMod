@@ -422,6 +422,9 @@ local function runAmbientSamples()
 	local eye = player:EyePos()
 	local px, py, pz = MC.WorldToCell( player:GetPos() )
 	if px == nil then return end
+	local distance = MC.EffectiveMeshDrawDistance()
+	local chunkRange = distance + math.sqrt( MC.ChunkWorld ^ 2 * 0.5 + MC.ChunkWorldH ^ 2 * 0.25 )
+	local chunkRangeSqr = chunkRange * chunkRange
 	for key, entry in pairs( Entries ) do
 		local stateId = MC.GetBlockState and MC.GetBlockState( entry.bx, entry.by, entry.bz ) or 0
 		local kind = EFFECT_BLOCKS[stateName( stateId )]
@@ -435,10 +438,19 @@ local function runAmbientSamples()
 				if kind == "fire" then animateFire( entry ) else animateCampfire( entry ) end
 			end
 			if kind == "campfire" and eye then
+				-- Smoke can tick out to 512 blocks. With a finite terrain view,
+				-- only emit it from chunks inside that view's distance policy.
+				local visible = true
+				if distance > 0 then
+					local cx, cy, cz = MC.CellToChunk( entry.bx, entry.by, entry.bz )
+					local origin = MC.ChunkRenderOrigin( cx, cy, cz )
+					visible = MC.ChunkDrawDistanceVisible( origin.x + MC.ChunkWorld * 0.5 - eye.x,
+						origin.y + MC.ChunkWorld * 0.5 - eye.y, origin.z + MC.ChunkWorldH * 0.5 - eye.z, chunkRangeSqr )
+				end
 				local distanceSqr = eye:DistToSqr( cellCenter( entry.bx, entry.by, entry.bz ) )
 				local base
-				if distanceSqr <= MAX_ALWAYS_VISIBLE_DISTANCE_SQR then base = campfireSmokeTick( entry ) end
-				if distanceSqr <= MAX_NORMAL_PARTICLE_DISTANCE_SQR then campfireFoodSmokeTick( entry, base ) end
+				if visible and distanceSqr <= MAX_ALWAYS_VISIBLE_DISTANCE_SQR then base = campfireSmokeTick( entry ) end
+				if visible and distanceSqr <= MAX_NORMAL_PARTICLE_DISTANCE_SQR then campfireFoodSmokeTick( entry, base ) end
 			end
 		end
 	end

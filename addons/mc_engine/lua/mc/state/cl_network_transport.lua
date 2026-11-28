@@ -865,7 +865,10 @@ function T.ApplyStreamColumns( generation, minCZ, maxCZ, subscriptions, unsubscr
 		if MC.FlushDetachedChunkCleanupForKeys then MC.FlushDetachedChunkCleanupForKeys( keys ) end
 		for key in pairs( keys ) do
 			if MC.SetStreamChunkHidden then MC.SetStreamChunkHidden( key, false )
-			elseif MC.StreamHiddenChunkKeys then MC.StreamHiddenChunkKeys[key] = nil end
+			elseif MC.StreamHiddenChunkKeys and MC.StreamHiddenChunkKeys[key] then
+				MC.StreamHiddenChunkKeys[key] = nil
+				MC.StreamVisibilityVersion = ( MC.StreamVisibilityVersion or 0 ) + 1
+			end
 			MC.MarkChunkLoaded( key )
 		end
 	end

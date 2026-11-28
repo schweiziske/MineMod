@@ -880,7 +880,7 @@ local function loadSnapshotChunk( data, cache, palette, strict, options )
 	local deferLighting = istable( options ) and options.deferLighting == true
 	if not deferLighting and MC.IndexChunkLightSources then MC.IndexChunkLightSources( c ) end
 	local deferDirty = istable( options ) and options.deferDirty == true
-	if c.count <= 0 then MC.World[c.key] = nil end
+	if c.count <= 0 then MC.SetWorldChunk( c.key, nil ) end
 	if not deferDirty and MC.MarkChunkDirty then MC.MarkChunkDirty( c.key ) end
 	if perfEnabled then
 		local chunkMS = ( SysTime() - chunkStarted ) * 1000
@@ -1019,7 +1019,7 @@ function MC.FinalizeNativeStateChunkPatch( committed, backendEpoch, options )
 		if not lightingBatch and MC.IndexChunkLightSources then MC.IndexChunkLightSources( c ) end
 		touched[#touched + 1] = { cx = item.cx, cy = item.cy, cz = item.cz, key = item.key, count = item.count }
 		if item.count <= 0 then
-			MC.World[item.key] = nil
+			MC.SetWorldChunk( item.key, nil )
 			if MC.PhysDirty then MC.PhysDirty[item.key] = nil end
 			if MC.PhysDirtyPriority then MC.PhysDirtyPriority[item.key] = nil end
 		else
@@ -1114,7 +1114,7 @@ function MC.LoadBinaryStateChunkPatchData( data, options )
 		local touchedItem = { cx = item.cx, cy = item.cy, cz = item.cz, key = c.key, count = item.count }
 		touched[#touched + 1] = touchedItem
 		if item.count <= 0 then
-			MC.World[c.key] = nil
+			MC.SetWorldChunk( c.key, nil )
 			if MC.PhysDirty then MC.PhysDirty[c.key] = nil end
 			if MC.PhysDirtyPriority then MC.PhysDirtyPriority[c.key] = nil end
 		else
@@ -1502,7 +1502,7 @@ function MC.LoadHttpChunkRecord( key, record, partData )
 			if cx then markNeighbours( cx, cy, cz ) end
 			MC.MarkChunkPhysDirty( touchedKey, true )
 		else
-			MC.World[touchedKey] = nil
+			MC.SetWorldChunk( touchedKey, nil )
 		end
 	end
 	return blocks
@@ -2213,7 +2213,7 @@ function MC.UnloadClientChunks( chunks )
 		local cx, cy, cz = coords.cx, coords.cy, coords.cz
 		local key = MC.ChunkKey( cx, cy, cz )
 		local chunk = MC.World[key]
-		MC.World[key] = nil
+		MC.SetWorldChunk( key, nil )
 		if MC.MarkChunkUnloaded then MC.MarkChunkUnloaded( key ) end
 		MC.SetStreamChunkHidden( key, true )
 		local token = ( MC.StreamDetachTokens[key] or 0 ) + 1
